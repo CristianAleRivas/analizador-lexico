@@ -1,16 +1,52 @@
-"""Command-line entry point for the lexical analyzer."""
+"""Punto de entrada del proyecto - Fase 1: análisis léxico."""
 
 import sys
 
-from lexer import LexicalError, Lexer, Token
+from lexer import Lexer, LexicalError, Token
+
+
+def mostrar_lexico(tokens, errors) -> None:
+    items = list(tokens) + list(errors)
+    items.sort(key=lambda item: (item.line, item.column))
+
+    for item in items:
+        if isinstance(item, Token):
+            print(
+                "[TOKEN] Tipo: {:<14} | Lexema: {!r} | "
+                "Posición: [Línea {}, Col {}]".format(
+                    item.type, item.value, item.line, item.column
+                )
+            )
+        elif isinstance(item, LexicalError):
+            print(
+                "[ERROR LÉXICO] {}: {!r} en Posición: [Línea {}, Col {}]".format(
+                    item.message, item.char, item.line, item.column
+                )
+            )
 
 
 def main() -> int:
-    if len(sys.argv) != 2:
-        print("Uso: python main.py <ruta_archivo>", file=sys.stderr)
+    args = sys.argv[1:]
+
+    if not args or len(args) > 2:
+        print(
+            "Uso: python main.py <ruta_archivo> [--tokens]",
+            file=sys.stderr,
+        )
         return 2
 
-    file_path = sys.argv[1]
+    if "--tokens" in args:
+        args.remove("--tokens")
+
+    if len(args) != 1:
+        print(
+            "Uso: python main.py <ruta_archivo> [--tokens]",
+            file=sys.stderr,
+        )
+        return 2
+
+    file_path = args[0]
+
     try:
         with open(file_path, "r", encoding="utf-8") as source_file:
             source = source_file.read()
@@ -18,25 +54,10 @@ def main() -> int:
         print("Error al leer {!r}: {}".format(file_path, error), file=sys.stderr)
         return 2
 
-    items = Lexer(source).tokenize()
-    error_count = 0
-    for item in items:
-        if isinstance(item, Token):
-            print(
-                "[TOKEN] Tipo: {:<14} | Lexema: {!r} | "
-                "Posición: [Línea {}, Col {}]".format(
-                    item.type, item.lexeme, item.line, item.column
-                )
-            )
-        elif isinstance(item, LexicalError):
-            error_count += 1
-            print(
-                "[ERROR LÉXICO] {} en Posición: [Línea {}, Col {}]".format(
-                    item.message, item.line, item.column
-                )
-            )
+    tokens, errors = Lexer(source).tokenize()
+    mostrar_lexico(tokens, errors)
 
-    return 1 if error_count else 0
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":
