@@ -1,261 +1,180 @@
+"""
+MÓDULO: lexer.py
+PROYECTO FINAL: COMPILADORES - FASE 1
+"""
 
-from dataclasses import dataclass
-from typing import List, Union
+import re
+from typing import List, Tuple, NamedTuple
 
 
-@dataclass
-class Token:
+class Token(NamedTuple):
+    """Estructura para representar un Token detectado."""
     type: str
-    lexeme: str
+    value: str
     line: int
     column: int
 
 
-@dataclass
-class LexicalError:
+class LexicalError(NamedTuple):
+    """Estructura para representar un error léxico detectado."""
     message: str
+    char: str
     line: int
     column: int
-
-
-LexicalItem = Union[Token, LexicalError]
 
 
 class Lexer:
-    RESERVED_WORDS = {
-        "if": "PR_IF",
-        "else": "PR_ELSE",
-        "while": "PR_WHILE",
-        "return": "PR_RETURN",
-        "int": "PR_INT",
-        "float": "PR_FLOAT",
-        "void": "PR_VOID",
-        "char": "PR_CHAR",
-        "double": "PR_DOUBLE",
-        "for": "PR_FOR",
-        "do": "PR_DO",
-        "break": "PR_BREAK",
-        "continue": "PR_CONTINUE",
+    """Analizador léxico del lenguaje del proyecto."""
+
+    TOKEN_SPECIFICATION = [
+        # Elementos ignorados / espacios
+        ('NEWLINE',              r'\n'),
+        ('SKIP',                 r'[ \t\r\f\v]+'),
+        ('COMMENT_SINGLE',       r'//[^\r\n]*'),
+        ('COMMENT_MULTI',        r'/\*[\s\S]*?\*/'),
+        ('UNTERMINATED_COMMENT', r'/\*[\s\S]*\Z'),
+
+        # Errores que deben reconocerse antes que los literales válidos
+        ('UNTERMINATED_STRING',  r'"(?:\\[^\r\n]|[^"\\\r\n])*(?=\r?\n|\Z)'),
+        ('MALFORMED_NUMBER',     r'\d+(?:\.\d+)?[A-Za-z_][A-Za-z0-9_]*'),
+
+        # Literales
+        ('FLOAT_LITERAL',        r'\d+\.\d+'),
+        ('INT_LITERAL',          r'\d+'),
+        ('STRING_LITERAL',       r'"(?:\\[^\r\n]|[^"\\\r\n])*"'),
+
+        # Identificadores / palabras reservadas
+        ('ID',                   r'[A-Za-z_][A-Za-z0-9_]*'),
+
+        # Operadores de dos caracteres (antes que los de uno)
+        ('OP_EQ',                r'=='),
+        ('OP_NE',                r'!='),
+        ('OP_LE',                r'<='),
+        ('OP_GE',                r'>='),
+
+        # Operadores de un carácter
+        ('OP_PLUS',              r'\+'),
+        ('OP_MINUS',             r'-'),
+        ('OP_MULTIPLY',          r'\*'),
+        ('OP_DIVIDE',            r'/'),
+        ('OP_LT',                r'<'),
+        ('OP_GT',                r'>'),
+        ('OP_ASSIGN',            r'='),
+
+        # Delimitadores
+        ('LPAREN',               r'\('),
+        ('RPAREN',               r'\)'),
+        ('LBRACE',               r'\{'),
+        ('RBRACE',               r'\}'),
+        ('COMMA',                r','),
+        ('SEMICOLON',            r';'),
+
+        # Cualquier otro carácter es un error léxico
+        ('MISMATCH',             r'.'),
+    ]
+
+    KEYWORD_MAP = {
+        'if': 'PR_IF',
+        'else': 'PR_ELSE',
+        'while': 'PR_WHILE',
+        'for': 'PR_FOR',
+        'return': 'PR_RETURN',
+        'int': 'PR_INT',
+        'float': 'PR_FLOAT',
+        'string': 'PR_STRING',
+        'void': 'PR_VOID',
+        'char': 'PR_CHAR',
+        'double': 'PR_DOUBLE',
+        'do': 'PR_DO',
+        'break': 'PR_BREAK',
+        'continue': 'PR_CONTINUE',
     }
 
-    TWO_CHARACTER_OPERATORS = {
-        "==": "OP_EQ",
-        "!=": "OP_NE",
-        "<=": "OP_LE",
-        ">=": "OP_GE",
-    }
+    def __init__(self, code: str):
+        self.code = code
+        tok_regex = '|'.join(
+            f'(?P<{name}>{pattern})'
+            for name, pattern in self.TOKEN_SPECIFICATION
+        )
+        self.regex = re.compile(tok_regex)
 
-    ONE_CHARACTER_TOKENS = {
-        "+": "OP_PLUS",
-        "-": "OP_MINUS",
-        "*": "OP_MULTIPLY",
-        "/": "OP_DIVIDE",
-        "<": "OP_LT",
-        ">": "OP_GT",
-        "=": "OP_ASSIGN",
-        "(": "LPAREN",
-        ")": "RPAREN",
-        "{": "LBRACE",
-        "}": "RBRACE",
-        ",": "COMMA",
-        ";": "SEMICOLON",
-    }
+    def tokenize(self) -> Tuple[List[Token], List[LexicalError]]:
+        """Retorna (tokens, errores) sin detenerse ante el primer error."""
+        tokens: List[Token] = []
+        errors: List[LexicalError] = []
 
-    def __init__(self, source: str) -> None:
-        self.source = source
-        self.index = 0
-        self.line = 1
-        self.column = 1
-        self.items: List[LexicalItem] = []
+        line_num = 1
+        line_start = 0
 
-    def tokenize(self) -> List[LexicalItem]:
-        while not self._at_end():
-            char = self._current()
+        for mo in self.regex.finditer(self.code):
+            kind = mo.lastgroup
+            value = mo.group()
+            position = mo.start()
+            col_num = position - line_start + 1
 
-            if char in " \t\f\v":
-                self._advance()
-            elif char in "\r\n":
-                self._advance()
-            elif self._starts_with("//"):
-                self._skip_line_comment()
-            elif self._starts_with("/*"):
-                self._skip_block_comment()
-            elif self._is_identifier_start(char):
-                self._read_identifier()
-            elif char.isascii() and char.isdigit():
-                self._read_number()
-            elif char == '"':
-                self._read_string()
-            elif self._read_operator_or_delimiter():
+            if kind == 'NEWLINE':
+                line_start = mo.end()
+                line_num += 1
                 continue
-            else:
-                self.items.append(
+
+            if kind == 'SKIP' or kind == 'COMMENT_SINGLE':
+                continue
+
+            if kind == 'COMMENT_MULTI':
+                newline_count = value.count('\n')
+                if newline_count:
+                    line_num += newline_count
+                    last_newline = value.rfind('\n')
+                    line_start = mo.start() + last_newline + 1
+                continue
+
+            if kind == 'UNTERMINATED_COMMENT':
+                errors.append(
                     LexicalError(
-                        "Carácter no reconocido {!r}".format(char),
-                        self.line,
-                        self.column,
+                        'Comentario multilínea sin cerrar',
+                        '/*',
+                        line_num,
+                        col_num,
                     )
                 )
-                self._advance()
+                continue
 
-        return self.items
-
-    def _at_end(self) -> bool:
-        return self.index >= len(self.source)
-
-    def _current(self) -> str:
-        return self.source[self.index]
-
-    def _starts_with(self, text: str) -> bool:
-        return self.source.startswith(text, self.index)
-
-    def _advance(self) -> str:
-        char = self._current()
-        if char == "\r":
-            self.index += 1
-            if not self._at_end() and self._current() == "\n":
-                self.index += 1
-            self.line += 1
-            self.column = 1
-        elif char == "\n":
-            self.index += 1
-            self.line += 1
-            self.column = 1
-        else:
-            self.index += 1
-            self.column += 1
-        return char
-
-    @staticmethod
-    def _is_identifier_start(char: str) -> bool:
-        return (
-            char == "_"
-            or "a" <= char <= "z"
-            or "A" <= char <= "Z"
-        )
-
-    @classmethod
-    def _is_identifier_part(cls, char: str) -> bool:
-        return cls._is_identifier_start(char) or (
-            char.isascii() and char.isdigit()
-        )
-
-    def _read_identifier(self) -> None:
-        start_index = self.index
-        line, column = self.line, self.column
-        while not self._at_end() and self._is_identifier_part(self._current()):
-            self._advance()
-
-        lexeme = self.source[start_index:self.index]
-        token_type = self.RESERVED_WORDS.get(lexeme, "ID")
-        self.items.append(Token(token_type, lexeme, line, column))
-
-    def _read_number(self) -> None:
-        start_index = self.index
-        line, column = self.line, self.column
-
-        while (
-            not self._at_end()
-            and self._current().isascii()
-            and self._current().isdigit()
-        ):
-            self._advance()
-
-        token_type = "INT_LITERAL"
-        if (
-            not self._at_end()
-            and self._current() == "."
-            and self.index + 1 < len(self.source)
-            and self.source[self.index + 1].isascii()
-            and self.source[self.index + 1].isdigit()
-        ):
-            token_type = "FLOAT_LITERAL"
-            self._advance()
-            while (
-                not self._at_end()
-                and self._current().isascii()
-                and self._current().isdigit()
-            ):
-                self._advance()
-
-        if not self._at_end() and self._is_identifier_start(self._current()):
-            while not self._at_end() and self._is_identifier_part(self._current()):
-                self._advance()
-            lexeme = self.source[start_index:self.index]
-            self.items.append(
-                LexicalError(
-                    "Número mal formado {!r}".format(lexeme),
-                    line,
-                    column,
+            if kind == 'UNTERMINATED_STRING':
+                errors.append(
+                    LexicalError(
+                        'Cadena sin cerrar',
+                        value,
+                        line_num,
+                        col_num,
+                    )
                 )
-            )
-            return
+                continue
 
-        lexeme = self.source[start_index:self.index]
-        self.items.append(Token(token_type, lexeme, line, column))
+            if kind == 'MALFORMED_NUMBER':
+                errors.append(
+                    LexicalError(
+                        f"Número mal formado '{value}'",
+                        value,
+                        line_num,
+                        col_num,
+                    )
+                )
+                continue
 
-    def _read_string(self) -> None:
-        start_index = self.index
-        line, column = self.line, self.column
-        self._advance()
+            if kind == 'MISMATCH':
+                errors.append(
+                    LexicalError(
+                        'Carácter no reconocido',
+                        value,
+                        line_num,
+                        col_num,
+                    )
+                )
+                continue
 
-        while not self._at_end():
-            char = self._current()
-            if char == '"':
-                self._advance()
-                lexeme = self.source[start_index:self.index]
-                self.items.append(Token("STRING_LITERAL", lexeme, line, column))
-                return
-            if char in "\r\n":
-                break
-            if char == "\\":
-                self._advance()
-                if not self._at_end() and self._current() not in "\r\n":
-                    self._advance()
-            else:
-                self._advance()
+            if kind == 'ID':
+                kind = self.KEYWORD_MAP.get(value, 'ID')
 
-        self.items.append(
-            LexicalError("Cadena sin cerrar", line, column)
-        )
+            tokens.append(Token(kind, value, line_num, col_num))
 
-    def _skip_line_comment(self) -> None:
-        self._advance()
-        self._advance()
-        while not self._at_end() and self._current() not in "\r\n":
-            self._advance()
-
-    def _skip_block_comment(self) -> None:
-        line, column = self.line, self.column
-        self._advance()
-        self._advance()
-
-        while not self._at_end():
-            if self._starts_with("*/"):
-                self._advance()
-                self._advance()
-                return
-            self._advance()
-
-        self.items.append(
-            LexicalError("Comentario multilínea sin cerrar", line, column)
-        )
-
-    def _read_operator_or_delimiter(self) -> bool:
-        line, column = self.line, self.column
-
-        for lexeme, token_type in self.TWO_CHARACTER_OPERATORS.items():
-            if self._starts_with(lexeme):
-                self._advance()
-                self._advance()
-                self.items.append(Token(token_type, lexeme, line, column))
-                return True
-
-        char = self._current()
-        token_type = self.ONE_CHARACTER_TOKENS.get(char)
-        if token_type is None:
-            return False
-
-        self._advance()
-        self.items.append(Token(token_type, char, line, column))
-        return True
+        return tokens, errors
