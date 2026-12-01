@@ -60,10 +60,9 @@ class ParseError(Exception):
 # en el lexer. Identificadores y literales se comparan por su TIPO.
 LITERALS = {'INT_LITERAL': 'Entero', 'FLOAT_LITERAL': 'Flotante', 'STRING_LITERAL': 'Cadena'}
 
-# TODO: Definir los conjuntos que necesite su gramática, por ejemplo:
-# TYPES = {'int', 'float', ...}
-# STATEMENT_START = ...   (tokens con los que puede iniciar una sentencia;
-#                          sirven como puntos de sincronización)
+TYPES = {'int', 'float', 'string', 'void'}
+# Cristian completará STATEMENT_START al implementar el modo pánico.
+STATEMENT_START = TYPES | {'if', 'while', 'for', 'return', '{', ';'}
 
 # ==============================================================================
 # 3. CLASE PRINCIPAL DEL ANALIZADOR SINTÁCTICO
@@ -172,12 +171,128 @@ class Parser:
     # --------------------------------------------------------------------------
 
     def statement(self) -> ASTNode:
-        """sentencia -> ...  (TODO: completar según su gramática)"""
+        """Reconoce una sentencia del lenguaje."""
         if self.check('if'):
             return self.if_statement()
-        # TODO: Declaraciones de variables y funciones, asignaciones, while, for,
-        #       return, bloques { }, llamadas a funciones, etc.
-        raise self.error(f"Sentencia no válida: se encontró {self.describe(self.current)}")
+        if self.check('while'):
+            return self.while_statement()
+        if self.check('for'):
+            return self.for_statement()
+        if self.check('return'):
+            return self.return_statement()
+        if self.check('{'):
+            return self.block()
+        if self.check(';'):
+            tok = self.advance()
+            return ASTNode('SentenciaVacia', line=tok.line, column=tok.column)
+        if self.current.value in TYPES:
+            return self.declaration()
+        return self.expression_statement()
+
+    def declaration(self) -> ASTNode:
+        """declaracion -> tipo ID (funcion | variables)"""
+        type_tok = self.advance()
+        name_tok = self.expect_id("después del tipo")
+
+        if self.check('('):
+            return self.function_declaration(type_tok, name_tok)
+
+        return self.variable_declaration(type_tok, name_tok)
+
+    def function_declaration(self, type_tok: Token, name_tok: Token) -> ASTNode:
+        """funcion -> tipo ID '(' parametros? ')' bloque"""
+        self.expect('(')
+        params = self.parameters()
+        self.expect(')', "al cerrar los parámetros")
+        body = self.block()
+
+        name = ASTNode('Variable', value=name_tok.value,
+                       line=name_tok.line, column=name_tok.column)
+        return ASTNode(
+            'Funcion', value=type_tok.value,
+            children=[name, params, body],
+            line=type_tok.line, column=type_tok.column,
+        )
+
+    def variable_declaration(self, type_tok: Token, first_name: Token) -> ASTNode:
+        """variables -> ID ('=' expresion)? (',' ID ('=' expresion)?)* ';'"""
+        if type_tok.value == 'void':
+            raise self.error("Una variable no puede declararse con tipo 'void'", type_tok)
+
+        variables: List[ASTNode] = []
+        name_tok = first_name
+
+        while True:
+            children: List[ASTNode] = []
+            if self.check('='):
+                self.advance()
+                children.append(self.expression())
+
+            variables.append(
+                ASTNode('Variable', value=name_tok.value, children=children,
+                        line=name_tok.line, column=name_tok.column)
+            )
+
+            if not self.check(','):
+                break
+            self.advance()
+            name_tok = self.expect_id("después de ','")
+
+        self.expect(';', "al finalizar la declaración")
+        return ASTNode(
+            'Declaracion', value=type_tok.value, children=variables,
+            line=type_tok.line, column=type_tok.column,
+        )
+
+    def parameters(self) -> ASTNode:
+        """parametros -> (tipo ID) (',' tipo ID)* | vacio"""
+        params: List[ASTNode] = []
+
+        if self.check(')'):
+            return ASTNode('Parametros', children=params)
+
+        if self.check('void') and self.peek().value == ')':
+            self.advance()
+            return ASTNode('Parametros', children=params)
+
+        while True:
+            if self.current.value not in TYPES or self.current.value == 'void':
+                raise self.error(
+                    f"Se esperaba un tipo de parámetro pero se encontró {self.describe(self.current)}"
+                )
+
+            type_tok = self.advance()
+            name_tok = self.expect_id("en el parámetro")
+            variable = ASTNode('Variable', value=name_tok.value,
+                               line=name_tok.line, column=name_tok.column)
+            params.append(
+                ASTNode('Parametro', value=type_tok.value, children=[variable],
+                        line=type_tok.line, column=type_tok.column)
+            )
+
+            if not self.check(','):
+                break
+            self.advance()
+
+        return ASTNode('Parametros', children=params)
+
+    def block(self) -> ASTNode:
+        """bloque -> '{' sentencia* '}'"""
+        tok = self.expect('{')
+        children: List[ASTNode] = []
+
+        while not self.check('}') and not self.at_end():
+            children.append(self.statement())
+
+        self.expect('}', "al cerrar el bloque")
+        return ASTNode('Bloque', children=children, line=tok.line, column=tok.column)
+
+    def expression_statement(self) -> ASTNode:
+        """sentencia_expresion -> expresion ';'"""
+        expr = self.expression()
+        self.expect(';', "al finalizar la expresión")
+        return ASTNode('SentenciaExpresion', children=[expr],
+                       line=expr.line, column=expr.column)
 
     # ---------- REGLA DE EJEMPLO ----------
     def if_statement(self) -> ASTNode:
