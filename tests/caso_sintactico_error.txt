@@ -1,0 +1,14 @@
+int suma(int a, int b {
+    return a + b;
+}
+
+int main() {
+    int x = ;
+    float y = 5
+
+    if (x > 0 {
+        y = y + 1;
+    }
+
+    return y;
+}

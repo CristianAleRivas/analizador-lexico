@@ -1,0 +1,30 @@
+int sumar(int a, int b) {
+    return a + b;
+}
+
+int factorial(int n) {
+    if (n <= 1) {
+        return 1;
+    }
+
+    return n * factorial(n - 1);
+}
+
+int main() {
+    int total = 0;
+    int i = 0;
+
+    for (i = 0; i < 3; i = i + 1) {
+        total = total + sumar(i, 1);
+    }
+
+    while (total < 10) {
+        total = total + 1;
+    }
+
+    if (total >= 10) {
+        return factorial(3);
+    } else {
+        return 0;
+    }
+}

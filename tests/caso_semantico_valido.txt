@@ -1,0 +1,20 @@
+int sumar(int a, int b) {
+    return a + b;
+}
+
+float promedio(int a, int b) {
+    float resultado = sumar(a, b);
+    return resultado / 2;
+}
+
+int main() {
+    int x = 5;
+    int y = 7;
+    float p = promedio(x, y);
+
+    if (x < y) {
+        imprimir(p);
+    }
+
+    return 0;
+}
