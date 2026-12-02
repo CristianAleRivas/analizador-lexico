@@ -1,0 +1,9 @@
+int dividir(int a, int b) {
+    return a / b;
+}
+
+int main() {
+    int resultado = dividir(10, 0);
+    imprimir(resultado);
+    return 0;
+}

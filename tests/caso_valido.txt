@@ -1,15 +1,16 @@
-int limite = 100;
-float promedio = 12.5;
-
-// Los comentarios y espacios no producen tokens.
-while (limite >= 1) {
-    if (promedio != 0.0) {
-        return "resultado valido";
-    } else {
-        limite = limite - 1;
-    }
+int promedio(int a, int b, int c) {
+    int suma = a + b + c;
+    return suma / 3;
 }
 
-/* comentario
-   de varias lineas */
-void ejecutar() { limite = limite + 2; }
+int main() {
+    int nota1 = 8;
+    int nota2 = 9;
+    int nota3 = 10;
+
+    int resultado = promedio(nota1, nota2, nota3);
+
+    imprimir(resultado);
+
+    return 0;
+}
