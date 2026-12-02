@@ -459,16 +459,95 @@ class SemanticAnalyzer:
     # --------------------------------------------------------------------------
 
     def visit_Funcion(self, node: ASTNode):
-        raise NotImplementedError("TODO Michelle: visit_Funcion")
+        """Registra la función, abre su ámbito, declara parámetros y analiza el cuerpo."""
+        return_type = node.value
+        name_node = node.children[0]
+        params_node = node.children[1]
+        body_node = node.children[2]
+
+        param_types = tuple(param.value for param in params_node.children)
+        function_symbol = Symbol(
+            name_node.value,
+            'funcion',
+            return_type,
+            self.table.current_scope,
+            node.line,
+            params=param_types,
+        )
+
+        # Se registra antes de analizar el cuerpo para permitir recursión.
+        self.declare_symbol(function_symbol, name_node)
+
+        previous_function = self.current_function
+        self.current_function = function_symbol
+        self.table.open_scope(f"funcion_{name_node.value}")
+
+        try:
+            self.visit(params_node)
+            self.visit(body_node)
+        finally:
+            self.table.close_scope()
+            self.current_function = previous_function
 
     def visit_Parametros(self, node: ASTNode):
-        raise NotImplementedError("TODO Michelle: visit_Parametros")
+        for parameter in node.children:
+            self.visit(parameter)
 
     def visit_Parametro(self, node: ASTNode):
-        raise NotImplementedError("TODO Michelle: visit_Parametro")
+        """Declara un parámetro dentro del ámbito actual de la función."""
+        if not node.children:
+            self.error("Parámetro incompleto", node)
+            return
+
+        variable = node.children[0]
+        parameter_type = node.value
+
+        if parameter_type == 'void':
+            self.error("Un parámetro no puede tener tipo 'void'", node)
+            return
+
+        symbol = Symbol(
+            variable.value,
+            'parametro',
+            parameter_type,
+            self.table.current_scope,
+            variable.line,
+        )
+        self.declare_symbol(symbol, variable)
 
     def visit_Return(self, node: ASTNode):
-        raise NotImplementedError("TODO Michelle: visit_Return")
+        """Valida el return contra el tipo declarado de la función actual."""
+        if self.current_function is None:
+            # Aun se visita la expresión para no ocultar otros errores.
+            if node.children:
+                self.visit(node.children[0])
+            self.error("'return' solo puede usarse dentro de una función", node)
+            return
+
+        expected = self.current_function.type
+
+        if not node.children:
+            if expected != 'void':
+                self.error(
+                    f"La función '{self.current_function.name}' debe retornar un valor de tipo '{expected}'",
+                    node,
+                )
+            return
+
+        actual = self.visit(node.children[0])
+
+        if expected == 'void':
+            self.error(
+                f"La función '{self.current_function.name}' es void y no debe retornar un valor",
+                node,
+            )
+            return
+
+        if actual != ERROR and not assignable(expected, actual):
+            self.error(
+                f"Return incompatible en '{self.current_function.name}': se esperaba '{expected}' pero se obtuvo '{actual}'",
+                node,
+            )
 
 
 def format_table(table: SymbolTable) -> str:
@@ -479,3 +558,4 @@ def format_table(table: SymbolTable) -> str:
     fmt = lambda r: " | ".join(c.ljust(w) for c, w in zip(r, widths)).rstrip()
     sep = "-+-".join("-" * w for w in widths)
     return "\n".join([fmt(headers), sep] + [fmt(r) for r in rows])
+       
