@@ -1,8 +1,9 @@
-"""Punto de entrada del proyecto - Fase 1: análisis léxico."""
+"""Punto de entrada del proyecto - Fases 1 y 2."""
 
 import sys
 
 from lexer import Lexer, LexicalError, Token
+from sintactico import Parser
 
 
 def mostrar_lexico(tokens, errors) -> None:
@@ -25,22 +26,36 @@ def mostrar_lexico(tokens, errors) -> None:
             )
 
 
+def mostrar_sintactico(ast, errors) -> None:
+    print(ast.pretty())
+    for error in errors:
+        print(
+            "[ERROR SINTÁCTICO] {} en Posición: [Línea {}, Col {}]".format(
+                error.message, error.line, error.column
+            )
+        )
+
+
 def main() -> int:
     args = sys.argv[1:]
 
     if not args or len(args) > 2:
         print(
-            "Uso: python main.py <ruta_archivo> [--tokens]",
+            "Uso: python main.py <ruta_archivo> [--tokens|--ast]",
             file=sys.stderr,
         )
         return 2
 
-    if "--tokens" in args:
-        args.remove("--tokens")
+    mode = None
+    for option in ("--tokens", "--ast"):
+        if option in args:
+            mode = option
+            args.remove(option)
+            break
 
     if len(args) != 1:
         print(
-            "Uso: python main.py <ruta_archivo> [--tokens]",
+            "Uso: python main.py <ruta_archivo> [--tokens|--ast]",
             file=sys.stderr,
         )
         return 2
@@ -54,10 +69,24 @@ def main() -> int:
         print("Error al leer {!r}: {}".format(file_path, error), file=sys.stderr)
         return 2
 
-    tokens, errors = Lexer(source).tokenize()
-    mostrar_lexico(tokens, errors)
+    tokens, lexical_errors = Lexer(source).tokenize()
 
-    return 1 if errors else 0
+    # Sin opción se conserva el comportamiento de Fase 1.
+    if mode in (None, "--tokens"):
+        mostrar_lexico(tokens, lexical_errors)
+        return 1 if lexical_errors else 0
+
+    # El parser no debe trabajar sobre una entrada con errores léxicos.
+    if lexical_errors:
+        mostrar_lexico(tokens, lexical_errors)
+        print("No se ejecuta el análisis sintáctico porque existen errores léxicos.")
+        return 1
+
+    parser = Parser(tokens)
+    ast, syntax_errors = parser.parse()
+    mostrar_sintactico(ast, syntax_errors)
+
+    return 1 if syntax_errors else 0
 
 
 if __name__ == "__main__":

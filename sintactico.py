@@ -61,7 +61,6 @@ class ParseError(Exception):
 LITERALS = {'INT_LITERAL': 'Entero', 'FLOAT_LITERAL': 'Flotante', 'STRING_LITERAL': 'Cadena'}
 
 TYPES = {'int', 'float', 'string', 'void'}
-# Cristian completará STATEMENT_START al implementar el modo pánico.
 STATEMENT_START = TYPES | {'if', 'while', 'for', 'return', '{', ';'}
 
 # ==============================================================================
@@ -143,14 +142,29 @@ class Parser:
     # --------------------------------------------------------------------------
 
     def synchronize(self):
-        """
-        Recuperación en Modo Pánico: descarta tokens hasta un punto seguro.
-        """
-        # TODO: Avanzar con self.advance() hasta un punto de sincronización
-        #       (ej. después de ';', antes de '}' o del inicio de otra sentencia)
-        #       o hasta el fin de archivo. Cuidado: siempre debe avanzar al menos
-        #       un token, o el parser puede quedar en un ciclo infinito.
-        raise NotImplementedError("TODO: synchronize")
+        """Recuperación en modo pánico: avanza hasta un punto seguro."""
+        if self.at_end():
+            return
+
+        self.advance()
+
+        while not self.at_end():
+            previous = self.tokens[self.pos - 1]
+            if previous.value == ';':
+                return
+
+            if self.check('}'):
+                return
+
+            if (
+                self.current.value in STATEMENT_START
+                or self.current.type == 'ID'
+                or self.current.type in LITERALS
+                or self.check('(', '+', '-')
+            ):
+                return
+
+            self.advance()
 
     # --------------------------------------------------------------------------
     # programa -> ...
@@ -160,10 +174,11 @@ class Parser:
         """Analiza el programa completo y retorna (AST, errores)."""
         program = ASTNode('Programa')
         while not self.at_end():
-            # TODO: Si una sentencia lanza ParseError, guardarlo en self.errors,
-            #       llamar a self.synchronize() y continuar con la siguiente,
-            #       para reportar todos los errores en una sola ejecución.
-            program.children.append(self.statement())
+            try:
+                program.children.append(self.statement())
+            except ParseError as error:
+                self.errors.append(error)
+                self.synchronize()
         return program, self.errors
 
     # --------------------------------------------------------------------------
@@ -282,7 +297,13 @@ class Parser:
         children: List[ASTNode] = []
 
         while not self.check('}') and not self.at_end():
-            children.append(self.statement())
+            try:
+                children.append(self.statement())
+            except ParseError as error:
+                self.errors.append(error)
+                if self.check('}'):
+                    break
+                self.synchronize()
 
         self.expect('}', "al cerrar el bloque")
         return ASTNode('Bloque', children=children, line=tok.line, column=tok.column)
@@ -293,6 +314,69 @@ class Parser:
         self.expect(';', "al finalizar la expresión")
         return ASTNode('SentenciaExpresion', children=[expr],
                        line=expr.line, column=expr.column)
+
+    def while_statement(self) -> ASTNode:
+        """while -> 'while' '(' expresion ')' sentencia"""
+        tok = self.advance()
+        self.expect('(', "después de 'while'")
+        cond = self.expression()
+        self.expect(')', "al cerrar la condición del 'while'")
+        body = self.statement()
+        return ASTNode(
+            'While',
+            children=[ASTNode('Condicion', children=[cond]), body],
+            line=tok.line, column=tok.column,
+        )
+
+    def for_statement(self) -> ASTNode:
+        """for -> 'for' '(' inicio ';' condicion ';' actualizacion ')' sentencia"""
+        tok = self.advance()
+        self.expect('(', "después de 'for'")
+
+        if self.check(';'):
+            semi = self.advance()
+            init = ASTNode('SentenciaVacia', line=semi.line, column=semi.column)
+        elif self.current.value in TYPES:
+            init = self.declaration()
+        else:
+            expr = self.expression()
+            self.expect(';', "después de la inicialización del 'for'")
+            init = ASTNode('SentenciaExpresion', children=[expr],
+                           line=expr.line, column=expr.column)
+
+        if self.check(';'):
+            cond = ASTNode('Entero', value='1',
+                           line=self.current.line, column=self.current.column)
+        else:
+            cond = self.expression()
+        self.expect(';', "después de la condición del 'for'")
+
+        if self.check(')'):
+            update = ASTNode('SentenciaVacia',
+                             line=self.current.line, column=self.current.column)
+        else:
+            update = self.expression()
+
+        self.expect(')', "al cerrar el 'for'")
+        body = self.statement()
+
+        return ASTNode(
+            'For',
+            children=[init, ASTNode('Condicion', children=[cond]), update, body],
+            line=tok.line, column=tok.column,
+        )
+
+    def return_statement(self) -> ASTNode:
+        """return -> 'return' expresion? ';'"""
+        tok = self.advance()
+        children: List[ASTNode] = []
+
+        if not self.check(';'):
+            children.append(self.expression())
+
+        self.expect(';', "al finalizar el 'return'")
+        return ASTNode('Return', children=children,
+                       line=tok.line, column=tok.column)
 
     # ---------- REGLA DE EJEMPLO ----------
     def if_statement(self) -> ASTNode:
