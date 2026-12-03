@@ -1,0 +1,7 @@
+int infinito(int n) {
+    return infinito(n + 1);
+}
+
+int main() {
+    return infinito(0);
+}

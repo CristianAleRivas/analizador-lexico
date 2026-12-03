@@ -1,0 +1,11 @@
+int evaluar(int n) {
+    if (n > 0) {
+        return n;
+    }
+}
+
+int main() {
+    int resultado = evaluar(0);
+    imprimir(resultado);
+    return 0;
+}
